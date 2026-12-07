@@ -80,6 +80,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setIsLoading(false));
   }, []);
 
+  // Follow sign-in and sign-out in other tabs of this browser (client report #17). A tab that stayed a
+  // guest while another tab signed in kept saving its old guest cart, which was then merged a second time
+  // (doubled quantities) and items added there never reached the account. Token refreshes for the same
+  // account only update the token.
+  const userIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user]);
+  useEffect(() => {
+    if (COOKIE_AUTH_ENABLED) return; // cookie sessions keep no token in localStorage to watch
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "auth_token" && event.key !== null) return; // null: storage cleared
+      const stored = localStorage.getItem("auth_token");
+      if (!stored) {
+        if (userIdRef.current === null) return;
+        setToken(null);
+        setUser(null);
+        queryClient.clear();
+        return;
+      }
+      api
+        .get<User>("/users/me")
+        .then((res) => {
+          if (localStorage.getItem("auth_token") !== stored) return; // superseded meanwhile
+          if (res.data.id !== userIdRef.current) queryClient.clear();
+          setToken(stored);
+          setUser(res.data);
+        })
+        .catch(() => undefined); // the other tab's token is invalid: stay as we are
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [queryClient]);
+
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.post<{
       access_token?: string;

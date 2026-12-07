@@ -1,37 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Heart, Search, ShoppingBag, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Heart, ShoppingBag, UserRound } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
 import { useSiteConfig } from "@/context/SiteConfigContext";
 import { useWishlistCount } from "@/hooks/useWishlist";
 import { Logo } from "./Logo";
 import { UserAccountMenu } from "./UserAccountMenu";
-
-function SearchForm({ className = "", idSuffix }: { className?: string; idSuffix: string }) {
-  const router = useRouter();
-  const { site } = useSiteConfig();
-  const [search, setSearch] = useState("");
-
-  function handleSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = search.trim();
-    if (!value) return;
-    router.push(`/shop?search=${encodeURIComponent(value)}`);
-    setSearch("");
-  }
-
-  return (
-    <form onSubmit={handleSearch} role="search" className={`flex overflow-hidden border border-white/25 bg-white text-foreground focus-within:border-gold focus-within:ring-2 focus-within:ring-gold/40 ${className}`}>
-      <label htmlFor={`site-search-${idSuffix}`} className="sr-only">Search products, brands, or categories</label>
-      <input id={`site-search-${idSuffix}`} type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={site.search_placeholder || "Search"} className="h-11 min-w-0 flex-1 bg-transparent px-4 text-sm outline-none placeholder:text-muted-foreground" />
-      <button type="submit" aria-label="Search" className="grid w-12 place-items-center bg-gold text-white transition hover:brightness-110"><Search size={19} /></button>
-    </form>
-  );
-}
+import { SearchBox } from "./SearchBox";
 
 /** Account icon for signed-out visitors: opens a small panel with sign-in and register links. */
 function GuestAccountMenu() {
@@ -102,7 +80,7 @@ export function UtilityBar() {
 
       <div className="mx-auto flex max-w-[1320px] items-center gap-2 px-3 py-3 sm:gap-3 sm:px-6 lg:gap-8">
         <Logo loading="eager" />
-        <SearchForm idSuffix="desktop" className="mx-auto hidden w-full max-w-2xl lg:flex" />
+        <SearchBox idSuffix="desktop" className="mx-auto hidden w-full max-w-2xl lg:flex" />
         <div className="ml-auto flex shrink-0 items-center sm:gap-2">
           {isAuthenticated ? (
             <>
@@ -124,7 +102,7 @@ export function UtilityBar() {
           </Link>
         </div>
       </div>
-      <div className="px-3 pb-3 sm:px-6 lg:hidden"><SearchForm idSuffix="mobile" className="w-full" /></div>
+      <div className="px-3 pb-3 sm:px-6 lg:hidden"><SearchBox idSuffix="mobile" className="w-full" /></div>
     </header>
   );
 }

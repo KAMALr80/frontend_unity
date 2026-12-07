@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRequireAuth } from "@/components/auth/withAuth";
 import {
   useAddresses,
@@ -8,130 +8,114 @@ import {
   useUpdateAddress,
   useDeleteAddress,
   type Address,
-  type NewAddress,
 } from "@/hooks/useAddresses";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useToast } from "@/components/shared/Toast";
+import { AddressFields } from "@/components/address/AddressFields";
+import { useAddressForm } from "@/components/address/useAddressForm";
+import { countryLabel } from "@/lib/addressForm";
+import { apiErrorMessage } from "@/lib/apiError";
 
-const EMPTY_FORM: NewAddress = {
-  label: "",
-  first_name: "",
-  last_name: "",
-  company: "",
-  address_1: "",
-  address_2: "",
-  city: "",
-  state: "",
-  postcode: "",
-  country: "AU",
-  phone: "",
-  is_default: false,
-};
-
+/**
+ * Add / edit form shown in place on the page (not a dialog, so there is nothing behind it to trap focus away
+ * from). Focus moves to the first field when it opens and Escape cancels; the page returns focus to the button
+ * that opened it (client report #31). Country / state lists and field errors are shared with checkout (#32, #33).
+ */
 function AddressForm({
   initial,
-  onSave,
+  onSaved,
   onCancel,
-  saving,
 }: {
-  initial: NewAddress;
-  onSave: (data: NewAddress) => void;
+  initial: Address | null;
+  onSaved: (address: Address) => void;
   onCancel: () => void;
-  saving: boolean;
 }) {
-  const [form, setForm] = useState<NewAddress>(initial);
-  const fieldId = useId();
-  const set = (field: keyof NewAddress) => (e: { target: { value: string } }) =>
-    setForm((f: NewAddress) => ({ ...f, [field]: e.target.value }));
+  const titleId = useId();
+  const toast = useToast();
+  const { form, errors, general, formRef, setField, setCountry, setDefault, validate, showSaveError } = useAddressForm(initial);
+  const createAddress = useCreateAddress();
+  const updateAddress = useUpdateAddress();
+  const saving = createAddress.isPending || updateAddress.isPending;
 
-  const INPUT =
-    "w-full min-h-10 rounded-md border border-input bg-background px-3 py-2 text-[14px] text-foreground shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 transition-colors";
-  const LABEL = "block text-[11px] font-medium tracking-[0.06em] uppercase text-muted-foreground mb-1";
+  // Focus the first field once, when the form appears.
+  const attach = useCallback(
+    (node: HTMLFormElement | null) => {
+      formRef.current = node;
+      node?.querySelector<HTMLElement>("[data-field]")?.focus();
+    },
+    [formRef]
+  );
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (saving || !validate()) return;
+    try {
+      const saved = initial
+        ? await updateAddress.mutateAsync({ id: initial.id, data: form })
+        : await createAddress.mutateAsync(form);
+      toast.success(initial ? "Address updated." : "Address added.");
+      onSaved(saved);
+    } catch (error) {
+      showSaveError(error);
+    }
+  }
 
   return (
     <form
-      onSubmit={(e) => { e.preventDefault(); onSave(form); }}
-      className="space-y-4 rounded-lg border border-border bg-muted/50 p-5"
+      ref={attach}
+      onSubmit={handleSubmit}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !saving) {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+      noValidate
+      aria-labelledby={titleId}
+      data-address-form
+      className="space-y-4 rounded-lg border border-border bg-muted/50 p-4 sm:p-5"
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor={`${fieldId}-first-name`} className={LABEL}>First Name *</label>
-          <input id={`${fieldId}-first-name`} type="text" value={form.first_name} onChange={set("first_name")} className={INPUT} required maxLength={100} />
-        </div>
-        <div>
-          <label htmlFor={`${fieldId}-last-name`} className={LABEL}>Last Name *</label>
-          <input id={`${fieldId}-last-name`} type="text" value={form.last_name} onChange={set("last_name")} className={INPUT} required maxLength={100} />
-        </div>
-      </div>
-
       <div>
-        <label htmlFor={`${fieldId}-label`} className={LABEL}>Label (e.g. Home, Office)</label>
-        <input id={`${fieldId}-label`} type="text" value={form.label ?? ""} onChange={set("label")} className={INPUT} maxLength={50} placeholder="Optional" />
+        <h2 id={titleId} className="text-[11px] font-semibold uppercase tracking-[0.1em] text-foreground">
+          {initial ? "Edit address" : "New address"}
+        </h2>
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          Fields marked <span className="text-destructive" aria-hidden="true">*</span>
+          <span className="sr-only">with an asterisk</span> are required.
+        </p>
       </div>
 
-      <div>
-        <label htmlFor={`${fieldId}-company`} className={LABEL}>Company</label>
-        <input id={`${fieldId}-company`} type="text" value={form.company ?? ""} onChange={set("company")} className={INPUT} maxLength={255} placeholder="Optional" />
-      </div>
+      <AddressFields form={form} errors={errors} onChange={setField} onCountryChange={setCountry} />
 
-      <div>
-        <label htmlFor={`${fieldId}-address-line-1`} className={LABEL}>Address Line 1 *</label>
-        <input id={`${fieldId}-address-line-1`} type="text" value={form.address_1} onChange={set("address_1")} className={INPUT} required maxLength={255} />
-      </div>
-
-      <div>
-        <label htmlFor={`${fieldId}-address-line-2`} className={LABEL}>Address Line 2</label>
-        <input id={`${fieldId}-address-line-2`} type="text" value={form.address_2 ?? ""} onChange={set("address_2")} className={INPUT} maxLength={255} placeholder="Optional" />
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor={`${fieldId}-city`} className={LABEL}>City *</label>
-          <input id={`${fieldId}-city`} type="text" value={form.city} onChange={set("city")} className={INPUT} required maxLength={100} />
-        </div>
-        <div>
-          <label htmlFor={`${fieldId}-state-region`} className={LABEL}>State / Region</label>
-          <input id={`${fieldId}-state-region`} type="text" value={form.state ?? ""} onChange={set("state")} className={INPUT} maxLength={100} placeholder="Optional" />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor={`${fieldId}-postcode`} className={LABEL}>Postcode *</label>
-          <input id={`${fieldId}-postcode`} type="text" value={form.postcode} onChange={set("postcode")} className={INPUT} required maxLength={20} />
-        </div>
-        <div>
-          <label htmlFor={`${fieldId}-country`} className={LABEL}>Country *</label>
-          <input id={`${fieldId}-country`} type="text" value={form.country} onChange={set("country")} className={INPUT} required maxLength={2} placeholder="AU" />
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor={`${fieldId}-phone`} className={LABEL}>Phone</label>
-        <input id={`${fieldId}-phone`} type="tel" value={form.phone ?? ""} onChange={set("phone")} className={INPUT} maxLength={20} placeholder="Needed to use it as a billing address" />
-      </div>
-
-      <label className="flex items-center gap-2 cursor-pointer">
+      <label className="flex min-h-10 cursor-pointer items-center gap-2">
         <input
           type="checkbox"
           checked={!!form.is_default}
-          onChange={(e) => setForm((f) => ({ ...f, is_default: e.target.checked }))}
-          className="accent-primary"
+          onChange={(e) => setDefault(e.target.checked)}
+          className="size-4 accent-primary"
         />
-        <span className="text-[11px] tracking-[0.04em] text-foreground">Set as default address</span>
+        <span className="text-[12px] tracking-[0.04em] text-foreground">Set as default address</span>
       </label>
+
+      {general && (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12.5px] leading-snug text-destructive">
+          {general}
+        </p>
+      )}
 
       <div className="flex gap-3">
         <button
           type="submit"
           disabled={saving}
-          className="rounded-md bg-primary px-5 py-2 text-[12px] font-medium tracking-[0.04em] uppercase text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
+          className="min-h-10 cursor-pointer rounded-md bg-primary px-5 py-2 text-[12px] font-medium uppercase tracking-[0.04em] text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-60"
         >
-          {saving ? "Saving…" : "Save Address"}
+          {saving ? "Saving…" : initial ? "Update address" : "Save address"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-md border border-input bg-background px-5 py-2 text-[12px] font-medium tracking-[0.04em] uppercase text-foreground shadow-xs transition-colors hover:bg-muted cursor-pointer"
+          disabled={saving}
+          className="min-h-10 cursor-pointer rounded-md border border-input bg-background px-5 py-2 text-[12px] font-medium uppercase tracking-[0.04em] text-foreground shadow-xs transition-colors hover:bg-muted disabled:opacity-60"
         >
           Cancel
         </button>
@@ -146,15 +130,17 @@ function AddressCard({
   onDelete,
   onSetDefault,
   deleting,
+  settingDefault,
 }: {
   address: Address;
   onEdit: () => void;
   onDelete: () => void;
   onSetDefault: () => void;
   deleting: boolean;
+  settingDefault: boolean;
 }) {
   return (
-    <div className={`relative rounded-lg border bg-card p-4 shadow-xs ${address.is_default ? "border-primary" : "border-border"}`}>
+    <div data-address-card={address.id} className={`relative rounded-lg border bg-card p-4 shadow-xs ${address.is_default ? "border-primary" : "border-border"}`}>
       {address.is_default && (
         <span className="absolute top-3 right-3 text-[9px] tracking-[0.08em] uppercase bg-primary text-primary-foreground px-2 py-0.5 rounded-md">
           Default
@@ -174,28 +160,34 @@ function AddressCard({
         {address.address_2 ? `, ${address.address_2}` : ""}
       </p>
       <p className="text-[12px] text-muted-foreground">
-        {address.city}{address.state ? `, ${address.state}` : ""} {address.postcode} {address.country}
+        {address.city}{address.state ? `, ${address.state}` : ""} {address.postcode}
       </p>
+      <p className="text-[12px] text-muted-foreground">{countryLabel(address.country)}</p>
       {address.phone && (
         <p className="text-[12px] text-muted-foreground mt-0.5">{address.phone}</p>
       )}
 
       <div className="flex items-center gap-4 mt-3">
         <button
+          type="button"
           onClick={onEdit}
+          data-address-edit={address.id}
           className="inline-flex min-h-10 items-center lg:min-h-0 text-[11px] tracking-[0.04em] text-primary hover:text-primary/80 transition-colors cursor-pointer bg-transparent border-none p-0"
         >
           Edit
         </button>
         {!address.is_default && (
           <button
+            type="button"
             onClick={onSetDefault}
-            className="inline-flex min-h-10 items-center lg:min-h-0 text-[11px] tracking-[0.04em] text-muted-foreground hover:text-foreground transition-colors cursor-pointer bg-transparent border-none p-0"
+            disabled={settingDefault}
+            className="inline-flex min-h-10 items-center lg:min-h-0 text-[11px] tracking-[0.04em] text-muted-foreground hover:text-foreground transition-colors cursor-pointer bg-transparent border-none p-0 disabled:opacity-60"
           >
-            Set as default
+            {settingDefault ? "Saving…" : "Set as default"}
           </button>
         )}
         <button
+          type="button"
           onClick={onDelete}
           disabled={deleting}
           className="inline-flex min-h-10 items-center lg:min-h-0 text-[11px] tracking-[0.04em] text-destructive hover:text-destructive/80 transition-colors cursor-pointer bg-transparent border-none p-0 disabled:opacity-60"
@@ -210,13 +202,30 @@ function AddressCard({
 export default function AddressesPage() {
   const { isLoading: authLoading } = useRequireAuth();
   const { data: addresses, isLoading } = useAddresses();
-  const createAddress = useCreateAddress();
   const updateAddress = useUpdateAddress();
   const deleteAddress = useDeleteAddress();
+  const toast = useToast();
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [defaultingId, setDefaultingId] = useState<number | null>(null);
+
+  // A control to focus once React has rendered it: the button that opened a form comes back when the form closes.
+  // Done after the commit, not in a timer, because a save finishes outside an event and React may render later.
+  const pendingFocus = useRef<string | null>(null);
+  const focusLater = (selector: string) => {
+    pendingFocus.current = selector;
+  };
+  useEffect(() => {
+    const selector = pendingFocus.current;
+    if (!selector) return;
+    const target = document.querySelector<HTMLElement>(selector);
+    if (target) {
+      pendingFocus.current = null;
+      target.focus();
+    }
+  });
 
   if (authLoading || isLoading) {
     return (
@@ -231,21 +240,39 @@ export default function AddressesPage() {
     );
   }
 
-  function handleCreate(data: NewAddress) {
-    createAddress.mutate(data, { onSuccess: () => setShowForm(false) });
+  function closeNew() {
+    setShowForm(false);
+    focusLater("[data-address-add]");
   }
 
-  function handleUpdate(id: number, data: NewAddress) {
-    updateAddress.mutate({ id, data }, { onSuccess: () => setEditingId(null) });
+  function closeEdit(id: number) {
+    setEditingId(null);
+    focusLater(`[data-address-edit="${id}"]`);
   }
 
-  function handleDelete(id: number) {
+  async function handleDelete(id: number) {
     setDeletingId(id);
-    deleteAddress.mutate(id, { onSettled: () => setDeletingId(null) });
+    try {
+      await deleteAddress.mutateAsync(id);
+      toast.success("Address deleted.");
+      focusLater("[data-address-add]");
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "The address could not be deleted. Please try again."));
+    } finally {
+      setDeletingId(null);
+    }
   }
 
-  function handleSetDefault(id: number) {
-    updateAddress.mutate({ id, data: { is_default: true } });
+  async function handleSetDefault(id: number) {
+    setDefaultingId(id);
+    try {
+      await updateAddress.mutateAsync({ id, data: { is_default: true } });
+      toast.success("Default address updated.");
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "The default address could not be changed. Please try again."));
+    } finally {
+      setDefaultingId(null);
+    }
   }
 
   const list = addresses ?? [];
@@ -263,48 +290,38 @@ export default function AddressesPage() {
             editingId === addr.id ? (
               <AddressForm
                 key={addr.id}
-                initial={{
-                  label: addr.label ?? "",
-                  first_name: addr.first_name,
-                  last_name: addr.last_name,
-                  company: addr.company ?? "",
-                  address_1: addr.address_1,
-                  address_2: addr.address_2 ?? "",
-                  city: addr.city,
-                  state: addr.state ?? "",
-                  postcode: addr.postcode,
-                  country: addr.country,
-                  phone: addr.phone ?? "",
-                  is_default: addr.is_default,
-                }}
-                onSave={(data) => handleUpdate(addr.id, data)}
-                onCancel={() => setEditingId(null)}
-                saving={updateAddress.isPending}
+                initial={addr}
+                onSaved={() => closeEdit(addr.id)}
+                onCancel={() => closeEdit(addr.id)}
               />
             ) : (
               <AddressCard
                 key={addr.id}
                 address={addr}
-                onEdit={() => setEditingId(addr.id)}
-                onDelete={() => handleDelete(addr.id)}
-                onSetDefault={() => handleSetDefault(addr.id)}
+                onEdit={() => {
+                  setShowForm(false);
+                  setEditingId(addr.id);
+                }}
+                onDelete={() => void handleDelete(addr.id)}
+                onSetDefault={() => void handleSetDefault(addr.id)}
                 deleting={deletingId === addr.id}
+                settingDefault={defaultingId === addr.id}
               />
             )
           )}
         </div>
 
         {showForm ? (
-          <AddressForm
-            initial={EMPTY_FORM}
-            onSave={handleCreate}
-            onCancel={() => setShowForm(false)}
-            saving={createAddress.isPending}
-          />
+          <AddressForm initial={null} onSaved={closeNew} onCancel={closeNew} />
         ) : (
           <button
-            onClick={() => setShowForm(true)}
-            className="rounded-md border border-input bg-background px-5 py-2 text-[12px] font-medium tracking-[0.04em] uppercase text-foreground shadow-xs transition-colors hover:bg-muted cursor-pointer"
+            type="button"
+            data-address-add
+            onClick={() => {
+              setEditingId(null);
+              setShowForm(true);
+            }}
+            className="min-h-10 rounded-md border border-input bg-background px-5 py-2 text-[12px] font-medium tracking-[0.04em] uppercase text-foreground shadow-xs transition-colors hover:bg-muted cursor-pointer"
           >
             + Add Address
           </button>

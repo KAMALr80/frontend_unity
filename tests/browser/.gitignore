@@ -1,0 +1,3 @@
+node_modules/
+# QA account token/password and screenshots: local only, never committed.
+.qa/

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Image, { getImageProps } from "next/image";
 import Link from "next/link";
 import type { HomepageItem, HomepageSection } from "@/context/SiteConfigContext";
+import { useDragScroll } from "@/hooks/useDragScroll";
 
 // Sections the CMS still offers but the Unity homepage does not use by default (category tiles, brand logos, catalog covers).
 const CatalogFlipbook = dynamic(() => import("@/components/catalog/CatalogFlipbook"), { ssr: false });
@@ -21,6 +22,8 @@ export function CategoryGrid({ section }: { section: HomepageSection }) {
   const headingImage = section.items.find((item) => item.kind === "heading")?.desktop_image_url;
   const categories = section.items.filter((item) => item.kind === "content" && item.desktop_image_url).map((item) => ({ key: String(item.id), name: item.title || item.alt_text, alt: item.alt_text, image: item.desktop_image_url, href: item.link_url }));
   const trackRef = useRef<HTMLDivElement>(null);
+  // Mouse users can drag the row (touch and trackpads scroll natively).
+  const dragRef = useDragScroll(trackRef);
   const [active, setActive] = useState(0);
   const scrollToPhysicalIndex = useCallback((index: number, behavior: ScrollBehavior = "smooth") => {
     const track = trackRef.current;
@@ -43,12 +46,14 @@ export function CategoryGrid({ section }: { section: HomepageSection }) {
     });
   }, [categories.length, scrollToPhysicalIndex]);
   useEffect(() => {
-    if (categories.length <= 7) return;    const timer = window.setInterval(() => move(1), 5000);
+    if (categories.length <= 7) return;
+    // Auto-advance, paused while the visitor is dragging the row.
+    const timer = window.setInterval(() => { if (!trackRef.current?.dataset.dragging) move(1); }, 5000);
     return () => window.clearInterval(timer);
   }, [categories.length, move]);
   if (!categories.length) return null;
   const hasCarousel = categories.length > 7;
-  return <section className="bg-background pb-8"><ImageHeading image={headingImage} title={section.title} /><div className="relative mx-auto max-w-[1600px] px-3 sm:px-6 lg:px-10"><div ref={trackRef} className="category-track flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth py-1">{categories.map((category) => { const image = <div className="relative aspect-square overflow-hidden rounded-md bg-muted"><Image src={category.image} alt={category.alt} fill sizes="(max-width: 767px) 50vw, (max-width: 1023px) 25vw, (max-width: 1279px) 20vw, 15vw" className="object-cover transition duration-300 group-hover:scale-105" /></div>; const className = "group w-[calc((100%-12px)/2)] shrink-0 snap-start rounded-lg border border-border bg-card p-2 no-underline shadow-sm transition hover:-translate-y-0.5 hover:shadow-md md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-48px)/5)] xl:w-[calc((100%-72px)/7)]"; return category.href ? <Link key={category.key} href={category.href} aria-label={category.name || undefined} className={className}>{image}</Link> : <div key={category.key} className={className}>{image}</div>; })}</div></div>{hasCarousel && <div className="mt-2 flex flex-wrap justify-center">{categories.map((category, index) => <button key={category.key} type="button" onClick={() => goToCategory(index)} aria-label={`Show category ${index + 1}`} aria-current={index === active ? "true" : undefined} className="group grid min-h-6 min-w-6 place-items-center px-0.5">{/* small dot, 24px tap area */}<span className={`block h-1.5 rounded-full transition-all group-hover:bg-primary ${index === active ? "w-6 bg-primary" : "w-1.5 bg-border"}`} /></button>)}</div>}</section>;
+  return <section className="bg-background pb-8"><ImageHeading image={headingImage} title={section.title} /><div className="relative mx-auto max-w-[1600px] px-3 sm:px-6 lg:px-10"><div ref={dragRef} className="category-track flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth py-1 [@media(pointer:fine)]:cursor-grab data-[dragging=true]:cursor-grabbing data-[dragging=true]:select-none">{categories.map((category) => { const image = <div className="relative aspect-square overflow-hidden rounded-md bg-muted"><Image src={category.image} alt={category.alt} fill sizes="(max-width: 767px) 50vw, (max-width: 1023px) 25vw, (max-width: 1279px) 20vw, 15vw" className="object-cover transition duration-300 group-hover:scale-105" /></div>; const className = "group w-[calc((100%-12px)/2)] shrink-0 snap-start rounded-lg border border-border bg-card p-2 no-underline shadow-sm transition hover:-translate-y-0.5 hover:shadow-md md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-48px)/5)] xl:w-[calc((100%-72px)/7)]"; return category.href ? <Link key={category.key} href={category.href} aria-label={category.name || undefined} className={className}>{image}</Link> : <div key={category.key} className={className}>{image}</div>; })}</div></div>{hasCarousel && <div className="mt-2 flex flex-wrap justify-center">{categories.map((category, index) => <button key={category.key} type="button" onClick={() => goToCategory(index)} aria-label={`Show category ${index + 1}`} aria-current={index === active ? "true" : undefined} className="group grid min-h-6 min-w-6 place-items-center px-0.5">{/* small dot, 24px tap area */}<span className={`block h-1.5 rounded-full transition-all group-hover:bg-primary ${index === active ? "w-6 bg-primary" : "w-1.5 bg-border"}`} /></button>)}</div>}</section>;
 }
 
 export function BrandStrip({ section }: { section: HomepageSection }) {

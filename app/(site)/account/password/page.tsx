@@ -5,6 +5,7 @@ import { useRequireAuth } from "@/components/auth/withAuth";
 import { PageHeader } from "@/components/shared/PageHeader";
 import api from "@/lib/axios";
 import { PasswordInput } from "@/components/shared/PasswordInput";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password";
 
 export default function ChangePasswordPage() {
   const { isLoading } = useRequireAuth();
@@ -87,7 +88,7 @@ export default function ChangePasswordPage() {
               onChange={(e) => setNewPassword(e.target.value)}
               className={INPUT}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
               autoComplete="new-password"
             />
             {fieldErrors.password && (
@@ -102,7 +103,7 @@ export default function ChangePasswordPage() {
               onChange={(e) => setConfirmPassword(e.target.value)}
               className={INPUT}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
               autoComplete="new-password"
             />
             {fieldErrors.password_confirmation && (

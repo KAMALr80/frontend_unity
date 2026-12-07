@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { ProductImage } from "@/components/shared/ProductImage";
 import Link from "next/link";
 import { ArrowRight, ShoppingCart } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
+import { useToast } from "@/components/shared/Toast";
+import { confirmCartChange } from "@/lib/cartFeedback";
 import type { Product } from "@/hooks/useProducts";
 
 const money = (value: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -13,15 +16,22 @@ const money = (value: number) => new Intl.NumberFormat("en-US", { style: "curren
 export function HomeProductCard({ product }: { product: Product }) {
   const { isAuthenticated, isApproved } = useAuth();
   const { addItem } = useCart();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
   const image = product.image ?? product.images?.find((item) => item.is_primary)?.url ?? null;
   const price = product.current_price ?? product.sale_price ?? product.regular_price;
   const canShowPrice = isAuthenticated && isApproved && product.prices_visible && price !== null;
   const canAdd = canShowPrice && price !== null && price > 0 && product.type === "simple" && product.in_stock;
   const href = `/product/${product.id}`;
+  // Grouped products have variants to choose from on the product page (WooCommerce's "Select options").
+  const viewLabel = product.type === "grouped" ? "Select Options" : product.in_stock ? "View product" : "Out of stock – view product";
 
-  function addToCart() {
-    if (!canAdd || price === null) return;
-    addItem({ product_id: product.id, name: product.name, sku: product.sku, image, price, parent_id: product.parent_id }, 1);
+  async function addToCart() {
+    if (!canAdd || price === null || adding) return;
+    setAdding(true);
+    const result = await addItem({ product_id: product.id, name: product.name, sku: product.sku, image, price, parent_id: product.parent_id }, 1);
+    setAdding(false);
+    confirmCartChange(toast, result, `${product.name} added to your cart.`);
   }
 
   return (
@@ -53,9 +63,9 @@ export function HomeProductCard({ product }: { product: Product }) {
           <>
             <span className="text-base font-bold leading-none text-foreground sm:text-lg">{money(price!)}</span>
             {canAdd ? (
-              <button type="button" onClick={addToCart} aria-label={`Add ${product.name} to cart`} className="grid h-9 w-9 shrink-0 place-items-center bg-gold text-gold-foreground transition hover:brightness-95"><ShoppingCart size={17} /></button>
+              <button type="button" onClick={() => void addToCart()} disabled={adding} aria-busy={adding || undefined} title="Add to Cart" aria-label={`Add ${product.name} to cart`} className="grid h-9 w-9 shrink-0 place-items-center bg-gold text-gold-foreground transition hover:brightness-95 disabled:opacity-60"><ShoppingCart size={17} /></button>
             ) : (
-              <Link href={href} aria-label={`View ${product.name}`} className="grid h-9 w-9 shrink-0 place-items-center bg-muted text-muted-foreground no-underline transition hover:bg-gold hover:text-gold-foreground"><ArrowRight size={17} /></Link>
+              <Link href={href} title={viewLabel} aria-label={`${viewLabel}: ${product.name}`} className="grid h-9 w-9 shrink-0 place-items-center bg-muted text-muted-foreground no-underline transition hover:bg-gold hover:text-gold-foreground"><ArrowRight size={17} /></Link>
             )}
           </>
         )}

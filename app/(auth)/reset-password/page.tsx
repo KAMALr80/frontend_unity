@@ -8,6 +8,7 @@ import { AUTH_BUTTON, AUTH_INPUT, AuthCard } from "@/components/auth/AuthCard";
 import api from "@/lib/axios";
 import { FormAlert } from "@/components/shared/FormAlert";
 import { PasswordInput } from "@/components/shared/PasswordInput";
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT } from "@/lib/password";
 
 /** Opened from the password-reset email: ?token=…&email=… */
 function ResetPasswordForm() {
@@ -31,7 +32,7 @@ function ResetPasswordForm() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    if (password.length < 8) return setError("The password must be at least 8 characters.");
+    if (password.length < PASSWORD_MIN_LENGTH) return setError(PASSWORD_TOO_SHORT);
     if (password !== confirmation) return setError("The two passwords do not match.");
     setLoading(true);
     try {
@@ -64,11 +65,11 @@ function ResetPasswordForm() {
       <p className="text-[12px] text-muted-foreground">Account: <span className="font-medium text-foreground">{email}</span></p>
       <div>
         <label htmlFor="reset-password" className="mb-1.5 block text-[12px] font-medium text-foreground">New password</label>
-        <PasswordInput id="reset-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} autoComplete="new-password" className={AUTH_INPUT} />
+        <PasswordInput id="reset-password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={PASSWORD_MIN_LENGTH} autoComplete="new-password" className={AUTH_INPUT} />
       </div>
       <div>
         <label htmlFor="reset-password-confirmation" className="mb-1.5 block text-[12px] font-medium text-foreground">Confirm new password</label>
-        <PasswordInput id="reset-password-confirmation" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required minLength={8} autoComplete="new-password" className={AUTH_INPUT} />
+        <PasswordInput id="reset-password-confirmation" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required minLength={PASSWORD_MIN_LENGTH} autoComplete="new-password" className={AUTH_INPUT} />
       </div>
       <button type="submit" disabled={loading} aria-busy={loading || undefined} className={AUTH_BUTTON}>
         {loading && <Loader2 size={14} className="animate-spin" />}
@@ -80,7 +81,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <AuthCard eyebrow="Account" title="Choose a new password" intro="Use at least 8 characters.">
+    <AuthCard eyebrow="Account" title="Choose a new password" intro={PASSWORD_HINT}>
       <Suspense fallback={<p className="text-[13px] text-muted-foreground">Loading…</p>}>
         <ResetPasswordForm />
       </Suspense>

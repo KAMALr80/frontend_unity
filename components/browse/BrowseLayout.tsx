@@ -12,7 +12,18 @@ import { useProducts, type ProductsParams } from "@/hooks/useProducts";
 import { useCart } from "@/context/CartContext";
 import { useBrands } from "@/hooks/useBrands";
 import { useCategories, type Category } from "@/hooks/useCategories";
+import { useHydrated } from "@/hooks/useHydrated";
 import type { BreadcrumbItem } from "@/components/shared/Breadcrumb";
+import { useToast } from "@/components/shared/Toast";
+import { addedMessage, confirmCartChange } from "@/lib/cartFeedback";
+import {
+  clearFiltersQuery,
+  hrefFor,
+  readFilters,
+  setParamQuery,
+  toggleBrandQuery,
+  toggleCategoryQuery,
+} from "@/lib/browseFilters";
 
 const SORT_OPTIONS = [
   // "name_asc" used to be labelled "Bestselling" although it sorts A–Z; best selling is its own rank-based sort now.
@@ -71,16 +82,14 @@ export function BrowseLayout({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // URL-driven state
-  const page = Number(searchParams.get("page") ?? 1);
-  const sort = (searchParams.get("sort") as ProductsParams["sort"]) ?? defaultSort;
-  const inStock = searchParams.get("in_stock") === "true";
-  const activeBrandIds = searchParams.getAll("brand_id").map(Number).filter(Boolean);
-  const subCatId = searchParams.get("sub_cat") ? Number(searchParams.get("sub_cat")) : undefined;
+  // URL-driven state (lib/browseFilters.ts): a link, a reload and Back / Forward show the same list.
+  const urlSort = searchParams.get("sort");
+  const sort = SORT_OPTIONS.some((o) => o.value === urlSort) ? (urlSort as ProductsParams["sort"]) : defaultSort;
+  const { page, inStock, brandIds: activeBrandIds, subCatId, catId: urlCatId, search } = readFilters(searchParams);
   // Sidebar-driven category selection (only used when categoryId prop is not set)
-  const catId = searchParams.get("cat") ? Number(searchParams.get("cat")) : undefined;
-  // Free-text search from the header search box (?search=...). Empty = full catalogue.
-  const search = (searchParams.get("search") ?? "").trim();
+  const catId = categoryId ? undefined : urlCatId;
+  // The category the list (and its brand filter) is narrowed to.
+  const effectiveCatId = categoryId ?? catId;
 
   // Local state
   const [qtyMap, setQtyMap] = useState<Record<number, number>>({});
@@ -93,6 +102,7 @@ export function BrowseLayout({
   const view = chosenView ?? savedView;
 
   const { addItem } = useCart();
+  const toast = useToast();
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -120,65 +130,61 @@ export function BrowseLayout({
 
   // ── URL helpers ────────────────────────────────────────────────────────────
 
+  // Filter changes keep the scroll position (the list updates in place); a new page scrolls to the top.
+  function go(query: string, { scroll = false } = {}) {
+    router.push(hrefFor(pathname, query), { scroll });
+  }
+
+  const current = () => new URLSearchParams(searchParams.toString());
+
   function setParam(key: string, value: string | null) {
-    const p = new URLSearchParams(searchParams.toString());
-    if (value === null) p.delete(key);
-    else p.set(key, value);
-    if (key !== "page") p.delete("page");
-    router.push(`${pathname}?${p.toString()}`);
+    go(setParamQuery(current(), key, value), { scroll: key === "page" });
   }
 
   function toggleBrand(id: number) {
-    const p = new URLSearchParams(searchParams.toString());
-    p.delete("brand_id");
-    p.delete("page");
-    const next = activeBrandIds.includes(id)
-      ? activeBrandIds.filter((b) => b !== id)
-      : [...activeBrandIds, id];
-    next.forEach((b) => p.append("brand_id", String(b)));
-    router.push(`${pathname}?${p.toString()}`);
+    go(toggleBrandQuery(current(), id));
   }
 
   function toggleCategory(id: number) {
-    const p = new URLSearchParams(searchParams.toString());
-    p.delete("sub_cat");
-    p.delete("page");
-    if (catId === id) {
-      p.delete("cat");
-    } else {
-      p.set("cat", String(id));
-    }
-    router.push(`${pathname}?${p.toString()}`);
+    go(toggleCategoryQuery(current(), id));
   }
 
+  /** Removes the filters; the search text and the sort order stay. */
   function clearAll() {
-    router.push(pathname);
+    go(clearFiltersQuery(current()));
   }
 
   // ── Data ───────────────────────────────────────────────────────────────────
 
-  const { data: allBrands } = useBrands();
-  const { data: allCategories } = useCategories();
+  // Brands that have products in the chosen category (and sub-category) and, on the Featured, Best Sellers and Sale
+  // pages, on that page; every brand otherwise.
+  const brandsQuery = useBrands({
+    category_id: effectiveCatId,
+    sub_category_id: effectiveCatId ? subCatId : undefined,
+    featured: featuredOnly,
+    best_seller: bestSellerOnly,
+    on_sale: saleOnly,
+  });
+  const categoriesQuery = useCategories();
+  // These lists come from queries the nav menu may already have loaded; they are drawn once hydration is done,
+  // so the server HTML and the first client render always match.
+  const hydrated = useHydrated();
+  const brandList = hydrated ? brandsQuery.data : undefined;
+  const brandsLoading = !hydrated || brandsQuery.isLoading;
+  const allCategories = hydrated ? categoriesQuery.data : undefined;
 
-  const filteredBrands = brandSearch.trim()
-    ? (allBrands ?? []).filter((b) =>
-        b.name.toLowerCase().includes(brandSearch.toLowerCase().trim())
-      )
-    : (allBrands ?? []);
-
-  // Sub-categories for the sidebar filter:
-  // - On a fixed category page (categoryId prop): children come from subCategories prop
-  // - On generic pages: children come from whichever top-level cat is selected via URL
+  // Sub-categories: on a category page they come from the page, elsewhere from the category chosen in the sidebar.
+  // Only those with products are offered (the API counts them), so an empty one never leads to an empty list.
   const activeSidebarCat = !categoryId
     ? (allCategories ?? []).find((c) => c.id === catId)
     : null;
-  const sidebarSubCats: Category[] = categoryId
-    ? subCategories
-    : (activeSidebarCat?.children ?? []);
+  const knownSubCats: Category[] = categoryId ? subCategories : (activeSidebarCat?.children ?? []);
+  const sidebarSubCats = knownSubCats.filter((sc) => (sc.products_count ?? 0) > 0);
 
   const params: ProductsParams = {
-    category_id: subCatId ?? catId ?? categoryId,
-    brand_id: activeBrandIds.length >= 1 ? activeBrandIds[0] : undefined,
+    category_id: effectiveCatId,
+    sub_category_id: effectiveCatId ? subCatId : undefined,
+    brand_id: activeBrandIds.length > 0 ? activeBrandIds : undefined,
     in_stock: inStock || undefined,
     search: search || undefined,
     sort,
@@ -188,13 +194,38 @@ export function BrowseLayout({
   if (brandId) params.brand_id = brandId;
   if (featuredOnly) params.featured = true;
   if (bestSellerOnly) params.best_seller = true;
+  // Filtered by the server: the list, its count and its pages are the sale products only. (It used to filter one
+  // page of the whole catalogue in the browser, on a flag only approved buyers receive, so it was always empty.)
+  if (saleOnly) params.on_sale = true;
 
-  const { data, isLoading } = useProducts(params);
+  const { data, isLoading, isFetching, isPlaceholderData } = useProducts(params);
+  // The previous list stays on screen (dimmed) while the new one loads.
+  const updating = isFetching && isPlaceholderData;
 
-  let products = data?.data ?? [];
-  if (saleOnly) products = products.filter((p) => p.on_sale);
+  const products = data?.data ?? [];
 
   const meta = data?.meta;
+
+  // A page past the end (an old link, or fewer results after a change) goes to the last page that exists.
+  const lastPage = !updating && meta ? Math.max(1, meta.last_page) : null;
+  useEffect(() => {
+    if (lastPage !== null && page > lastPage) {
+      router.replace(hrefFor(pathname, setParamQuery(new URLSearchParams(searchParams.toString()), "page", lastPage > 1 ? String(lastPage) : null)), { scroll: false });
+    }
+  }, [lastPage, page, pathname, router, searchParams]);
+
+  // Names for chosen brands: from the brand list, or from the products shown when the list doesn't have them.
+  const brandName = (id: number) =>
+    brandList?.find((b) => b.id === id)?.name ?? products.find((p) => p.brand?.id === id)?.brand?.name ?? `Brand ${id}`;
+
+  // Chosen brands stay in the list (to un-tick) even when the current category has no products of theirs.
+  const shownBrands = [
+    ...activeBrandIds.filter((id) => !brandList?.some((b) => b.id === id)).map((id) => ({ id, name: brandName(id) })),
+    ...(brandList ?? []),
+  ];
+  const filteredBrands = brandSearch.trim()
+    ? shownBrands.filter((b) => b.name.toLowerCase().includes(brandSearch.toLowerCase().trim()))
+    : shownBrands;
   const activeFilterCount =
     (inStock ? 1 : 0) +
     activeBrandIds.length +
@@ -203,10 +234,12 @@ export function BrowseLayout({
 
   // ── Cart ───────────────────────────────────────────────────────────────────
 
-  const handleAddToCart = () => {
-    products.forEach((p) => {
-      const qty = qtyMap[p.id];
-      if (qty && qty > 0 && p.in_stock) {
+  const handleAddToCart = async () => {
+    const chosen = products.filter((p) => (qtyMap[p.id] ?? 0) > 0 && p.in_stock);
+    if (chosen.length === 0) return;
+    setQtyMap({});
+    const results = await Promise.all(
+      chosen.map((p) =>
         addItem(
           {
             product_id: p.id,
@@ -217,11 +250,14 @@ export function BrowseLayout({
             parent_id: p.parent_id,
             parent_name: null,
           },
-          qty
-        );
-      }
-    });
-    setQtyMap({});
+          qtyMap[p.id]
+        )
+      )
+    );
+    const added = chosen.filter((_, index) => results[index].ok).map((p) => p.name);
+    const failed = results.find((result) => !result.ok);
+    if (added.length > 0) confirmCartChange(toast, { ok: true, notices: results.flatMap((result) => result.notices ?? []) }, addedMessage(added));
+    if (failed) confirmCartChange(toast, failed, "");
   };
 
   const selectedCount = Object.values(qtyMap).filter((q) => q > 0).length;
@@ -237,7 +273,7 @@ export function BrowseLayout({
   const activeCatName = !categoryId
     ? (allCategories ?? []).find((c) => c.id === catId)?.name
     : undefined;
-  const activeSubCatName = sidebarSubCats.find((sc) => sc.id === subCatId)?.name;
+  const activeSubCatName = knownSubCats.find((sc) => sc.id === subCatId)?.name;
 
   return (
     <div className="min-h-screen bg-muted/30 pb-28 text-foreground md:pb-20">
@@ -254,7 +290,7 @@ export function BrowseLayout({
       />
 
       {/* Sub-category pills — category pages only */}
-      {subCategories.length > 0 && (
+      {categoryId !== undefined && sidebarSubCats.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-4 py-3 md:px-6 lg:px-8">
           <button
             onClick={() => setParam("sub_cat", null)}
@@ -266,7 +302,7 @@ export function BrowseLayout({
           >
             All
           </button>
-          {subCategories.map((sc) => (
+          {sidebarSubCats.map((sc) => (
             <button
               key={sc.id}
               onClick={() => setParam("sub_cat", String(sc.id))}
@@ -296,6 +332,7 @@ export function BrowseLayout({
         )}
         {/* ── Filters sidebar (drawer below lg) ─────────────── */}
         <aside
+          data-filters
           className={`fixed inset-y-0 left-0 z-[60] w-[min(86vw,320px)] overflow-y-auto bg-background p-5 text-[12.5px] transition-transform duration-200 lg:static lg:z-auto lg:w-[220px] lg:shrink-0 lg:translate-x-0 lg:self-start lg:overflow-visible lg:rounded-lg lg:border lg:border-border lg:bg-card lg:p-4 lg:shadow-sm ${
             filtersOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
           }`}
@@ -343,7 +380,7 @@ export function BrowseLayout({
 
           {/* Brand filter */}
           {!brandId && (
-            <div className="mb-4 border-b border-border pb-4">
+            <div data-filter="brand" className="mb-4 border-b border-border pb-4">
               <div className="mb-2 flex justify-between text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground">
                 <span>Brand</span>
                 {activeBrandIds.length > 0 && (
@@ -358,8 +395,12 @@ export function BrowseLayout({
                 className="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-[11.5px] text-foreground shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20"
               />
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                {filteredBrands.length === 0 ? (
-                  <p className="text-[11.5px] text-muted-foreground">No brands found</p>
+                {brandsLoading && shownBrands.length === 0 ? (
+                  <p className="text-[11.5px] text-muted-foreground">Loading brands…</p>
+                ) : filteredBrands.length === 0 ? (
+                  <p className="text-[11.5px] text-muted-foreground">
+                    {brandSearch.trim() ? "No brands match" : effectiveCatId ? "No brands in this category" : "No brands found"}
+                  </p>
                 ) : (
                   filteredBrands.map((b) => (
                     <label key={b.id} className="flex min-h-7 items-center gap-2 cursor-pointer">
@@ -379,7 +420,7 @@ export function BrowseLayout({
 
           {/* Category filter — hidden on fixed category pages */}
           {!categoryId && (
-            <div className="mb-4 border-b border-border pb-4">
+            <div data-filter="category" className="mb-4 border-b border-border pb-4">
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground">
                 Category
               </div>
@@ -401,7 +442,7 @@ export function BrowseLayout({
 
           {/* Sub-category filter — shown when parent has children */}
           {sidebarSubCats.length > 0 && (
-            <div className="mb-4 border-b border-border pb-4">
+            <div data-filter="subcategory" className="mb-4 border-b border-border pb-4">
               <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-foreground">
                 Sub-category
               </div>
@@ -423,6 +464,16 @@ export function BrowseLayout({
             </div>
           )}
 
+          {/* Phones and tablets: the drawer covers the list, so say how many products the filters leave. */}
+          <div className="sticky bottom-0 -mx-5 -mb-5 border-t border-border bg-background p-4 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen(false)}
+              className="h-10 w-full rounded-md bg-primary text-[11px] font-medium uppercase tracking-[0.08em] text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
+            >
+              {updating || !meta ? "Show products" : `Show ${meta.total.toLocaleString()} product${meta.total === 1 ? "" : "s"}`}
+            </button>
+          </div>
         </aside>
 
         {/* ── Main: toolbar + table + pagination ─────────── */}
@@ -457,14 +508,14 @@ export function BrowseLayout({
                 </button>
               )}
               {activeBrandIds.map((bid) => {
-                const brand = (allBrands ?? []).find((b) => b.id === bid);
                 return (
                   <button
                     key={bid}
                     onClick={() => toggleBrand(bid)}
+                    aria-label={`Remove brand filter ${brandName(bid)}`}
                     className="flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[10.5px] font-normal normal-case tracking-normal text-foreground transition-colors hover:border-primary/50 hover:bg-accent"
                   >
-                    {brand?.name ?? bid} <X size={10} />
+                    {brandName(bid)} <X size={10} />
                   </button>
                 );
               })}
@@ -486,19 +537,22 @@ export function BrowseLayout({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            {/* One row on every screen: Filters (phones/tablets), list/grid toggle and a compact sort select. */}
+            <div className="flex w-full flex-nowrap items-center gap-2 sm:w-auto sm:gap-3">
               <button
                 type="button"
                 onClick={() => setFiltersOpen(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-[10.5px] font-medium uppercase tracking-[0.06em] text-foreground transition-colors hover:border-primary/50 hover:bg-accent lg:hidden"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-[10.5px] font-medium uppercase tracking-[0.06em] text-foreground transition-colors hover:border-primary/50 hover:bg-accent lg:hidden"
               >
                 <SlidersHorizontal size={13} />
                 Filters{activeFilterCount > 0 && ` · ${activeFilterCount}`}
               </button>
-              <div className="flex items-center overflow-hidden rounded-md border border-border bg-background shadow-xs">
+              <div className="flex shrink-0 items-center overflow-hidden rounded-md border border-border bg-background shadow-xs">
                 <button
                   onClick={() => switchView("list")}
                   title="List view"
+                  aria-label="List view"
+                  aria-pressed={view === "list"}
                   className={`px-2.5 py-2 lg:px-2 lg:py-1.5 transition-colors ${
                     view === "list"
                       ? "bg-primary text-primary-foreground"
@@ -510,6 +564,8 @@ export function BrowseLayout({
                 <button
                   onClick={() => switchView("grid")}
                   title="Grid view"
+                  aria-label="Grid view"
+                  aria-pressed={view === "grid"}
                   className={`border-l border-border px-2.5 py-2 transition-colors lg:px-2 lg:py-1.5 ${
                     view === "grid"
                       ? "bg-primary text-primary-foreground"
@@ -520,14 +576,12 @@ export function BrowseLayout({
                 </button>
               </div>
 
-              <span className="text-[10px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
-                SORT
-              </span>
               <select
                 aria-label="Sort products"
+                title="Sort products"
                 value={sort}
                 onChange={(e) => setParam("sort", e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2 text-[11.5px] text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 lg:h-7"
+                className="ml-auto h-9 w-auto min-w-0 max-w-[10.5rem] rounded-md border border-input bg-background px-2 text-[11.5px] text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 sm:ml-0 lg:h-7"
               >
                 {SORT_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -538,6 +592,7 @@ export function BrowseLayout({
             </div>
           </div>
 
+          <div aria-busy={updating || undefined} className={`transition-opacity ${updating ? "opacity-60" : ""}`}>
           {view === "grid" ? (
             <ProductGrid
               products={products}
@@ -555,6 +610,7 @@ export function BrowseLayout({
               onQtyChange={setQtyMap}
             />
           )}
+          </div>
 
           {meta && meta.last_page > 1 && (
             <div className="flex justify-center mt-6">
@@ -569,7 +625,7 @@ export function BrowseLayout({
       </div>
 
       <CartBar
-        onAddToCart={selectedCount > 0 ? handleAddToCart : undefined}
+        onAddToCart={selectedCount > 0 ? () => void handleAddToCart() : undefined}
         selectedCount={selectedCount}
       />
     </div>

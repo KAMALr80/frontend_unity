@@ -66,6 +66,8 @@ export function useWishlistCount() {
 /**
  * Add/remove a product. The UI updates immediately (optimistic), repeated clicks on a product that is
  * still saving are ignored, and the list is re-read from the server afterwards so it stays authoritative.
+ * Resolves with what the server confirmed ("added" or "removed"), or null when the click was ignored
+ * (signed out, or this product is still saving); rejects when the server refused, after rolling back.
  */
 export function useToggleWishlist() {
   const qc = useQueryClient();
@@ -73,8 +75,8 @@ export function useToggleWishlist() {
   const inFlight = useRef(new Set<number>());
 
   return useCallback(
-    async (productId: number, meta?: Partial<Pick<WishlistItem, "name" | "sku" | "image" | "in_stock">>) => {
-      if (!user || inFlight.current.has(productId)) return;
+    async (productId: number, meta?: Partial<Pick<WishlistItem, "name" | "sku" | "image" | "in_stock">>): Promise<"added" | "removed" | null> => {
+      if (!user || inFlight.current.has(productId)) return null;
       const key = wishlistKey(user.id);
       const previous = qc.getQueryData<WishlistItem[]>(key) ?? [];
       const isWishlisted = previous.some((i) => i.product_id === productId);
@@ -103,6 +105,7 @@ export function useToggleWishlist() {
         } else {
           await api.post("/wishlist", { product_id: productId });
         }
+        return isWishlisted ? "removed" : "added";
       } catch (error) {
         qc.setQueryData(key, previous);
         throw error;

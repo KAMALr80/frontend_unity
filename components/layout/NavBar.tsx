@@ -13,6 +13,7 @@ const WIDE_MENU_ITEMS = 24;
 
 // Slightly tighter below 1536px so the full menu fits on a 1280px laptop screen without spilling over.
 const NAV_LINK = "flex h-full items-center whitespace-nowrap px-2.5 text-[13px] font-bold text-white no-underline transition-colors hover:text-gold 2xl:px-3 2xl:text-sm";
+const MOBILE_LINK = "flex min-h-14 items-center justify-between border-b border-white/15 px-5 py-4 text-sm font-bold uppercase text-white no-underline transition-colors hover:bg-white/10";
 
 function matches(category: Category, keywords: readonly string[]) {
   const value = `${category.name} ${category.slug}`.toLowerCase();
@@ -170,10 +171,18 @@ export function NavBar() {
                 </>
               ) : (
                 <>
-                  {linksBefore.map((link) => <Link key={`${link.label}-${link.url}`} href={link.url} onClick={() => setMobileOpen(false)} className="flex items-center justify-between border-b border-white/15 px-5 py-4 text-sm font-bold uppercase text-white no-underline transition-colors hover:bg-white/10">{link.label}<ChevronRight size={17} className="text-white/50" /></Link>)}
-                  {groups.map((group) => <button key={group.label} type="button" onClick={() => setMobileSection(group.label)} className="flex w-full items-center justify-between border-b border-white/15 px-5 py-4 text-left text-sm font-bold uppercase tracking-wide transition-colors hover:bg-white/10">{group.label}<ChevronRight size={17} className="text-white/50" /></button>)}
-                  {links.map((link) => <Link key={`${link.label}-${link.url}`} href={link.url} onClick={() => setMobileOpen(false)} className="flex items-center justify-between border-b border-white/15 px-5 py-4 text-sm font-bold uppercase text-white no-underline transition-colors hover:bg-white/10">{link.label}<ChevronRight size={17} className="text-white/50" /></Link>)}
-                  <Link href="/brands" onClick={() => setMobileOpen(false)} className="flex items-center justify-between border-b border-white/15 px-5 py-4 text-sm font-bold uppercase text-white no-underline transition-colors hover:bg-white/10">Shop By Brand<ChevronRight size={17} /></Link>
+                  {/* Same rule as the desktop header: only entries with sub-categories get an arrow (they open a
+                      sub-menu); plain links navigate straight away and show none. */}
+                  {linksBefore.map((link) => <Link key={`${link.label}-${link.url}`} href={link.url} onClick={() => setMobileOpen(false)} className={MOBILE_LINK}>{link.label}</Link>)}
+                  {groups.map((group) =>
+                    group.items.length > 0 ? (
+                      <button key={group.label} type="button" onClick={() => setMobileSection(group.label)} aria-haspopup="true" className={`${MOBILE_LINK} w-full text-left tracking-wide`}>{group.label}<ChevronRight size={17} className="text-white/50" aria-hidden="true" /></button>
+                    ) : (
+                      <Link key={group.label} href={group.href} onClick={() => setMobileOpen(false)} className={MOBILE_LINK}>{group.label}</Link>
+                    )
+                  )}
+                  {links.map((link) => <Link key={`${link.label}-${link.url}`} href={link.url} onClick={() => setMobileOpen(false)} className={MOBILE_LINK}>{link.label}</Link>)}
+                  <Link href="/brands" onClick={() => setMobileOpen(false)} className={MOBILE_LINK}>Shop By Brand</Link>
                   {site.sale_label && <Link href={site.sale_url || "/sale"} onClick={() => setMobileOpen(false)} className="block border-b border-white/15 px-5 py-4 text-sm font-bold uppercase text-gold no-underline transition-colors hover:bg-white/10">{site.sale_label}</Link>}
                   <Link href="/shop" onClick={() => setMobileOpen(false)} className="block px-5 py-4 text-sm font-bold uppercase text-white no-underline transition-colors hover:bg-white/10">Shop All</Link>
                 </>

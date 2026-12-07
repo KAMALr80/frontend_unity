@@ -1,13 +1,19 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Check, Plus, Pencil, X } from "lucide-react";
 import { useRequireApproved } from "@/components/auth/withAuth";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
-import { useAddresses, useCreateAddress, useUpdateAddress, type Address, type NewAddress } from "@/hooks/useAddresses";
+import { useAddresses, useCreateAddress, useUpdateAddress, type Address } from "@/hooks/useAddresses";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
+import { AddressFields } from "@/components/address/AddressFields";
+import { useAddressForm } from "@/components/address/useAddressForm";
+import { countryLabel } from "@/lib/addressForm";
+import { useToast } from "@/components/shared/Toast";
 import api from "@/lib/axios";
 import { BILLING_PHONE_MESSAGE, STATE_REQUIRED_MESSAGE, missingBillingPhone, orderErrorMessage } from "@/lib/checkoutErrors";
 import { useCartTax } from "@/hooks/useCartTax";
@@ -103,7 +109,7 @@ function AddressCard({
             <br />
             {address.city}, {address.state} {address.postcode}
             <br />
-            {address.country}
+            {countryLabel(address.country)}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
@@ -179,51 +185,11 @@ function AddressSelector({
 
 // ─── Address Modal ────────────────────────────────────────────────────────────
 
-const EMPTY_FORM: NewAddress = {
-  label: "",
-  first_name: "",
-  last_name: "",
-  company: "",
-  address_1: "",
-  address_2: "",
-  city: "",
-  state: "",
-  postcode: "",
-  country: "US",
-  phone: "",
-};
-
-function AddressField({
-  label,
-  value,
-  onChange,
-  required,
-  half,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  required?: boolean;
-  half?: boolean;
-}) {
-  const id = useId();
-  return (
-    <div className={half ? "flex-1" : "w-full"}>
-      <label htmlFor={id} className="block text-[10px] font-medium tracking-[0.06em] uppercase text-muted-foreground mb-1">
-        {label} {required && <span className="text-destructive">*</span>}
-      </label>
-      <input
-        id={id}
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        className="w-full h-9 rounded-md border border-input bg-background px-3 text-[12.5px] text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
-      />
-    </div>
-  );
-}
-
+/**
+ * Add / edit an address without leaving checkout. A real dialog (client report #31): focus moves in when it
+ * opens, Tab and Shift+Tab stay inside, the page behind can't be reached, Escape closes it, and focus goes back to
+ * the button that opened it. Country and state are lists (#32) and each field shows its own error (#33).
+ */
 function AddressModal({
   initial,
   onSave,
@@ -233,114 +199,118 @@ function AddressModal({
   onSave: (addr: Address) => void;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState<NewAddress>(
-    initial
-      ? {
-          label: initial.label ?? "",
-          first_name: initial.first_name,
-          last_name: initial.last_name,
-          company: initial.company ?? "",
-          address_1: initial.address_1,
-          address_2: initial.address_2 ?? "",
-          city: initial.city,
-          state: initial.state ?? "",
-          postcode: initial.postcode,
-          country: initial.country,
-          phone: initial.phone ?? "",
-        }
-      : EMPTY_FORM
-  );
-  const [error, setError] = useState<string | null>(null);
+  const titleId = useId();
+  const toast = useToast();
+  const { form, errors, general, formRef, setField, setCountry, validate, showSaveError } = useAddressForm(initial, { phoneRequired: true });
   const { mutateAsync: createAsync, isPending: isCreating } = useCreateAddress();
   const { mutateAsync: updateAsync, isPending: isUpdating } = useUpdateAddress();
   const isPending = isCreating || isUpdating;
+  const trapRef = useFocusTrap<HTMLDivElement>({ onEscape: isPending ? undefined : onClose, inertSelector: "#page-top", initialFocus: "[data-field]" });
 
-  const set = (k: keyof NewAddress, v: string) =>
-    setForm((prev) => ({ ...prev, [k]: v }));
+  // The page behind doesn't scroll while the dialog is open.
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (isPending || !validate()) return;
     try {
-      const addr = initial
-        ? await updateAsync({ id: initial.id, data: form })
-        : await createAsync(form);
+      const addr = initial ? await updateAsync({ id: initial.id, data: form }) : await createAsync(form);
+      toast.success(initial ? "Address updated." : "Address saved and selected.");
       onSave(addr);
-    } catch {
-      setError("Failed to save address. Please check your details and try again.");
+    } catch (error) {
+      showSaveError(error);
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !isPending) onClose();
+      }}
     >
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/50" />
+      <div className="absolute inset-0 bg-black/50" aria-hidden="true" />
 
-      {/* Panel */}
-      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-border bg-card text-card-foreground shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-border">
-          <span className="text-[10.5px] font-semibold tracking-[0.1em] uppercase text-foreground">
+      <div
+        ref={trapRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-address-dialog
+        className="relative flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-xl border border-border bg-card text-card-foreground shadow-xl sm:max-h-[90vh] sm:rounded-xl"
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3 sm:px-6">
+          <h2 id={titleId} className="text-[11px] font-semibold uppercase tracking-[0.1em] text-foreground">
             {initial ? "Edit address" : "New address"}
-          </span>
+          </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            disabled={isPending}
+            aria-label="Close"
+            className="-mr-2 flex size-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
           >
-            <X size={16} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="px-4 sm:px-6 py-5">
-          <div className="space-y-3">
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <AddressField label="First name" value={form.first_name} onChange={(v) => set("first_name", v)} required half />
-              <AddressField label="Last name" value={form.last_name} onChange={(v) => set("last_name", v)} required half />
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <AddressField label="Label (e.g. Home)" value={form.label ?? ""} onChange={(v) => set("label", v)} half />
-              <AddressField label="Company" value={form.company ?? ""} onChange={(v) => set("company", v)} half />
-            </div>
-            <AddressField label="Address line 1" value={form.address_1} onChange={(v) => set("address_1", v)} required />
-            <AddressField label="Address line 2" value={form.address_2 ?? ""} onChange={(v) => set("address_2", v)} />
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <AddressField label="City" value={form.city} onChange={(v) => set("city", v)} required half />
-              <AddressField label="State" value={form.state ?? ""} onChange={(v) => set("state", v)} required half />
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <AddressField label="Postcode" value={form.postcode} onChange={(v) => set("postcode", v)} required half />
-              <AddressField label="Country" value={form.country} onChange={(v) => set("country", v)} required half />
-            </div>
-            <AddressField label="Phone" value={form.phone ?? ""} onChange={(v) => set("phone", v)} required />
+        <form ref={formRef} onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+            <p className="mb-4 text-[12px] text-muted-foreground">
+              Fields marked <span className="text-destructive" aria-hidden="true">*</span>
+              <span className="sr-only">with an asterisk</span> are required.
+            </p>
+            <AddressFields form={form} errors={errors} onChange={setField} onCountryChange={setCountry} phoneRequired />
+            {general && (
+              <p role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12.5px] leading-snug text-destructive">
+                {general}
+              </p>
+            )}
           </div>
 
-          {error && (
-            <p className="mt-3 text-[11px] text-destructive">{error}</p>
-          )}
-
-          <div className="mt-5 flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3 border-t border-border px-4 py-3 sm:px-6">
             <button
               type="submit"
               disabled={isPending}
-              className="rounded-md bg-primary px-5 py-2 text-[11px] font-medium tracking-[0.08em] uppercase text-primary-foreground shadow-xs hover:bg-primary/90 transition-colors disabled:opacity-50"
+              className="min-h-10 rounded-md bg-primary px-5 py-2 text-[11px] font-medium uppercase tracking-[0.08em] text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
               {isPending ? "Saving…" : initial ? "Update address" : "Save address"}
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md px-3 py-2 text-[11px] font-medium tracking-[0.06em] uppercase text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              disabled={isPending}
+              className="min-h-10 rounded-md px-3 py-2 text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
             >
               Cancel
             </button>
           </div>
         </form>
       </div>
+    </div>,
+    document.body
+  );
+}
+
+// ─── Shipping and tax rows ───────────────────────────────────────────────────
+
+const SELECT_ADDRESS = "Select an address";
+
+/**
+ * Shipping has no rates yet: the Gateway records it as 0 and it is added when the order is processed. Until rules
+ * exist (client decision, UNITY_CLIENT_DEPENDENCIES.md #34) the row says so instead of "TBD".
+ */
+function ShippingRow({ hasAddress }: { hasAddress: boolean }) {
+  return (
+    <div className="flex justify-between gap-3 text-[12.5px]">
+      <span className="text-muted-foreground">Shipping</span>
+      <span className={hasAddress ? "text-foreground" : "text-muted-foreground"}>{hasAddress ? "Added on processing" : SELECT_ADDRESS}</span>
     </div>
   );
 }
@@ -350,7 +320,8 @@ function AddressModal({
 /** State tax from POST /api/cart/tax: the amount with the state it was worked out for, or why there is none yet. */
 function TaxRow({ tax, loading, hasAddress }: { tax: ReturnType<typeof useCartTax>["data"]; loading: boolean; hasAddress: boolean }) {
   let value: string;
-  if (tax?.state_required) value = hasAddress ? "Needs a state" : "Select an address";
+  if (!hasAddress) value = SELECT_ADDRESS;
+  else if (tax?.state_required) value = "Needs a state";
   else if (tax && !tax.available) value = "Added on processing";
   else if (tax?.total_tax != null) value = `$${tax.total_tax.toFixed(2)}`;
   else value = loading ? "Calculating…" : "—";
@@ -599,11 +570,11 @@ export default function CheckoutPage() {
               <span className="text-muted-foreground">Subtotal</span>
               <span className="text-foreground font-semibold">${subtotal.toFixed(2)}</span>
             </div>
-            <div className="flex justify-between text-[12.5px]">
-              <span className="text-muted-foreground">Shipping</span>
-              <span className="text-muted-foreground">TBD</span>
-            </div>
+            <ShippingRow hasAddress={Boolean(billingAddr && shippingAddr)} />
             <TaxRow tax={tax} loading={taxLoading} hasAddress={Boolean(billingAddr && shippingAddr)} />
+            {billingAddr && shippingAddr && (
+              <p className="text-[11px] leading-snug text-muted-foreground">Shipping for {shippingAddr.city}{shippingAddr.state ? `, ${shippingAddr.state}` : ""} is confirmed when your order is processed.</p>
+            )}
             <div className="border-t border-border pt-3 flex justify-between text-[13.5px]">
               <span className="text-foreground font-semibold">Total</span>
               <span className="text-foreground font-semibold">${(tax?.available && tax.total != null ? tax.total : subtotal).toFixed(2)}</span>

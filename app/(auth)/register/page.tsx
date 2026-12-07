@@ -8,6 +8,7 @@ import api from "@/lib/axios";
 import { Logo } from "@/components/layout/Logo";
 import { FormAlert } from "@/components/shared/FormAlert";
 import { PasswordInput } from "@/components/shared/PasswordInput";
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT } from "@/lib/password";
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -32,7 +33,7 @@ export default function RegisterPage() {
     const next: Record<string, string> = {};
     if (!form.name.trim()) next.name = "Name is required.";
     if (!form.email.trim()) next.email = "Email is required.";
-    if (form.password.length < 8) next.password = "Password must be at least 8 characters.";
+    if (form.password.length < PASSWORD_MIN_LENGTH) next.password = PASSWORD_TOO_SHORT;
     if (form.password !== form.password_confirmation)
       next.password_confirmation = "Passwords do not match.";
     setErrors(next);
@@ -172,7 +173,7 @@ export default function RegisterPage() {
                 {errors.password ? (
                   <p className="text-[11px] text-destructive mt-1">{errors.password}</p>
                 ) : (
-                  <p className="text-[11px] text-muted-foreground mt-1">Minimum 8 characters.</p>
+                  <p className="text-[11px] text-muted-foreground mt-1">{PASSWORD_HINT}</p>
                 )}
               </div>
 

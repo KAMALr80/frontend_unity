@@ -8,6 +8,8 @@ import { useRequireAuth } from "@/components/auth/withAuth";
 import { useWishlist, useToggleWishlist, type WishlistItem } from "@/hooks/useWishlist";
 import { StockDot } from "@/components/shared/StockDot";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { useToast } from "@/components/shared/Toast";
+import { apiErrorMessage } from "@/lib/apiError";
 
 function addedOn(date: string) {
   return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -42,7 +44,16 @@ function WishlistTable() {
   const { isLoading: authLoading } = useRequireAuth();
   const { data: items, isLoading } = useWishlist();
   const toggle = useToggleWishlist();
-  const remove = (productId: number) => void toggle(productId).catch(() => undefined);
+  const toast = useToast();
+  // Confirmed once the server has removed it; on failure the item comes back and the reason is shown.
+  const remove = async (productId: number) => {
+    const name = items?.find((item) => item.product_id === productId)?.name ?? "The product";
+    try {
+      if ((await toggle(productId)) === "removed") toast.success(`${name} removed from your wishlist.`);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Your wishlist could not be updated. Please try again."));
+    }
+  };
 
   if (authLoading || isLoading) {
     return (
@@ -94,7 +105,7 @@ function WishlistTable() {
                   {item.name}
                 </Link>
                 <div className="-mr-2 -mt-2">
-                  <RemoveButton item={item} onRemove={remove} />
+                  <RemoveButton item={item} onRemove={(id) => void remove(id)} />
                 </div>
               </div>
               {item.sku && <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">SKU {item.sku}</p>}
@@ -149,7 +160,7 @@ function WishlistTable() {
                   </Link>
                 </td>
                 <td className={`${TD} text-center`}>
-                  <RemoveButton item={item} onRemove={remove} />
+                  <RemoveButton item={item} onRemove={(id) => void remove(id)} />
                 </td>
               </tr>
             ))}

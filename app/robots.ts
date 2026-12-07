@@ -11,7 +11,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       userAgent: "*",
       allow: "/",
       // Account-only pages and search/filter permutations of the listing pages.
-      disallow: ["/cart", "/checkout", "/orders", "/wishlist", "/account", "/login", "/*?*search=", "/*?*sort="],
+      disallow: ["/cart", "/checkout", "/orders", "/wishlist", "/compare", "/account", "/login", "/*?*search=", "/*?*sort="],
     },
     sitemap: [
       `${SITE_URL}/sitemap.xml`,

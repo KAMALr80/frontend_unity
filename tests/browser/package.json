@@ -1,0 +1,17 @@
+{
+  "name": "unity-browser-qa",
+  "private": true,
+  "description": "Browser acceptance checks for the storefront (local stack only). See README.md.",
+  "type": "module",
+  "scripts": {
+    "t27": "node t27-back-to-top.mjs",
+    "t4": "node t4-newsletter.mjs",
+    "phase1": "node phase1.mjs",
+    "phase1c": "node phase1c.mjs",
+    "t28": "node t28.mjs",
+    "all": "node t27-back-to-top.mjs && node phase1.mjs && node phase1c.mjs && node t28.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

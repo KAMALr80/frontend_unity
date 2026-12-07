@@ -32,13 +32,23 @@ export type { CartItem } from "@/lib/cart";
  *   stock caps, removed products) replaces local state once no other change is in flight.
  * - The cart is re-fetched when the tab becomes visible again, so edits made on another device show up.
  */
+/**
+ * Outcome of a cart change. Guests get it at once; signed-in buyers once the server has answered.
+ * `notices` are server messages that came with a successful change (e.g. "quantity limited to 4").
+ */
+export interface CartChangeResult {
+  ok: boolean;
+  message?: string;
+  notices?: string[];
+}
+
 interface CartContextValue {
   items: CartItem[];
   itemCount: number;
   subtotal: number;
-  addItem: (item: Omit<CartItem, "quantity">, qty: number) => void;
-  updateQty: (product_id: number, qty: number) => void;
-  removeItem: (product_id: number) => void;
+  addItem: (item: Omit<CartItem, "quantity">, qty: number) => Promise<CartChangeResult>;
+  updateQty: (product_id: number, qty: number) => Promise<CartChangeResult>;
+  removeItem: (product_id: number) => Promise<CartChangeResult>;
   clearCart: () => void;
   /** True once the cart for the current guest/account has been loaded (avoids flashing an empty cart). */
   isLoaded: boolean;
@@ -186,6 +196,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
     };
   }, [addNotices, applyServerCart, authLoading, scope, userId]);
 
+  // Every tab of this browser shares one guest cart. A tab keeps its cart in memory and saves all of it, so
+  // without this a tab opened earlier overwrote items added in another tab (client report #17: products
+  // lost before login). Reload the guest cart whenever another tab changes it; this also empties it here
+  // when another tab signs in and merges it into the account.
+  useEffect(() => {
+    if (userId) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== GUEST_STORAGE_KEY && event.key !== null) return; // null: storage cleared
+      setItems(readCart(GUEST_STORAGE_KEY));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [userId]);
+
   // Persist the guest cart only (account carts live on the server).
   useEffect(() => {
     if (!userId && loadedFor === "guest") {
@@ -193,19 +217,35 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [items, loadedFor, userId]);
 
-  /** Queue a server change for the signed-in account; requests run one after another. */
+  /**
+   * Queue a server change for the signed-in account; requests run one after another.
+   * Resolves with the outcome so callers can confirm it (toast) instead of assuming success.
+   */
   const sendChange = useCallback(
-    (request: () => Promise<{ data: ServerCartResponse }>) => {
+    (request: () => Promise<{ data: ServerCartResponse }>): Promise<CartChangeResult> => {
       const forScope = scopeRef.current;
       pendingRef.current += 1;
+      let resolveResult: (result: CartChangeResult) => void = () => undefined;
+      const result = new Promise<CartChangeResult>((resolve) => {
+        resolveResult = resolve;
+      });
       queueRef.current = queueRef.current.then(async () => {
-        if (scopeRef.current !== forScope) return;
+        if (scopeRef.current !== forScope) {
+          resolveResult({ ok: false, message: "Your account changed before the cart was updated." });
+          return;
+        }
         let response: ServerCartResponse | null = null;
+        let outcome: CartChangeResult;
         try {
           response = (await request()).data;
+          outcome = { ok: true, notices: response.notices };
         } catch (error) {
-          if (scopeRef.current !== forScope) return;
-          addNotices([errorMessage(error)]);
+          if (scopeRef.current !== forScope) {
+            resolveResult({ ok: false, message: errorMessage(error) });
+            return;
+          }
+          outcome = { ok: false, message: errorMessage(error) };
+          addNotices([outcome.message!]);
           response = errorCart(error);
           if (!response) {
             try {
@@ -218,7 +258,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
           if (scopeRef.current === forScope) pendingRef.current = Math.max(0, pendingRef.current - 1);
         }
         if (response) applyServerCart(forScope, response);
+        resolveResult(outcome);
       });
+      return result;
     },
     [addNotices, applyServerCart]
   );
@@ -254,9 +296,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // ── Mutations ─────────────────────────────────────────────────────────────
 
   const addItem = useCallback(
-    (item: Omit<CartItem, "quantity">, qty: number) => {
+    (item: Omit<CartItem, "quantity">, qty: number): Promise<CartChangeResult> => {
       const safeQty = Math.min(MAX_CART_QUANTITY, Math.max(1, Math.floor(qty)));
-      if (!Number.isFinite(safeQty)) return;
+      if (!Number.isFinite(safeQty)) return Promise.resolve({ ok: false, message: "Please choose a quantity." });
       setItems((prev) => {
         const existing = prev.find((i) => i.product_id === item.product_id);
         if (existing) {
@@ -269,16 +311,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return [...prev, { ...item, quantity: safeQty }];
       });
       if (userId) {
-        sendChange(() => api.post<ServerCartResponse>("/cart/items", { product_id: item.product_id, quantity: safeQty }));
+        return sendChange(() => api.post<ServerCartResponse>("/cart/items", { product_id: item.product_id, quantity: safeQty }));
       }
+      return Promise.resolve({ ok: true });
     },
     [sendChange, userId]
   );
 
   const updateQty = useCallback(
-    (product_id: number, qty: number) => {
+    (product_id: number, qty: number): Promise<CartChangeResult> => {
       const safeQty = Math.floor(qty);
-      if (!Number.isFinite(safeQty)) return;
+      if (!Number.isFinite(safeQty)) return Promise.resolve({ ok: false, message: "Please choose a quantity." });
       if (safeQty <= 0) {
         setItems((prev) => prev.filter((i) => i.product_id !== product_id));
       } else {
@@ -287,18 +330,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
         );
       }
       if (userId) {
-        sendChange(() =>
+        return sendChange(() =>
           api.patch<ServerCartResponse>(`/cart/items/${product_id}`, { quantity: Math.max(0, clampQty(safeQty)) })
         );
       }
+      return Promise.resolve({ ok: true });
     },
     [sendChange, userId]
   );
 
   const removeItem = useCallback(
-    (product_id: number) => {
+    (product_id: number): Promise<CartChangeResult> => {
       setItems((prev) => prev.filter((i) => i.product_id !== product_id));
-      if (userId) sendChange(() => api.delete<ServerCartResponse>(`/cart/items/${product_id}`));
+      if (userId) return sendChange(() => api.delete<ServerCartResponse>(`/cart/items/${product_id}`));
+      return Promise.resolve({ ok: true });
     },
     [sendChange, userId]
   );

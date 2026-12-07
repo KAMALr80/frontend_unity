@@ -119,6 +119,32 @@ html[data-theme="pallet"] {
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+@layer base {
+  /*
+   * Tailwind v4's preflight no longer gives buttons a pointer cursor, so every plain <button> (newsletter sign-up,
+   * register submit, ...) showed the arrow. Restore it site-wide; utilities such as `cursor-default` still win.
+   */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary,
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="submit"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input[type="submit"]:disabled {
+    cursor: not-allowed;
+  }
+
+  /* The fixed cart bar (CartBar) sets --cart-bar-height while it is shown, so the footer is never hidden under it. */
+  body {
+    padding-bottom: var(--cart-bar-height, 0px);
+  }
+}
+
 :where(a, button, input, select, textarea):focus-visible {
   outline-color: var(--ring);
   outline-offset: 2px;

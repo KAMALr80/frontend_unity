@@ -11,6 +11,7 @@ const MENU_ITEMS = [
   { label: "RESET PASSWORD", href: "/account/password" },
   { label: "YOUR ORDERS", href: "/orders" },
   { label: "WISHLIST", href: "/wishlist" },
+  { label: "COMPARE PRODUCTS", href: "/compare" },
 ];
 
 export function UserAccountMenu() {

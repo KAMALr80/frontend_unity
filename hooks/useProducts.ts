@@ -12,6 +12,8 @@ export interface Product {
   brand?: { id: number; name: string; slug: string } | null;
   /** Nested category object as returned by the API */
   category?: { id: number; name: string; slug: string } | null;
+  /** Nested sub-category object (null for most products today). */
+  sub_category?: { id: number; name: string; slug: string } | null;
   current_price: number | null;
   sale_price: number | null;
   regular_price: number | null;
@@ -46,7 +48,9 @@ export interface ProductsResponse {
 
 export interface ProductsParams {
   category_id?: number | string;
-  brand_id?: number | string;
+  sub_category_id?: number;
+  /** One brand, or several (products of any of them). */
+  brand_id?: number | string | number[];
   in_stock?: boolean;
   search?: string;
   sort?: "name_asc" | "price_asc" | "price_desc" | "newest" | "best_selling";
@@ -57,6 +61,8 @@ export interface ProductsParams {
   featured?: boolean;
   /** Only products ranked as best sellers in the admin (the "Best Sellers" page). */
   best_seller?: boolean;
+  /** Only products whose sale price is below the regular price (the "Sale" page); filtered by the server. */
+  on_sale?: boolean;
 }
 
 function toNum(v: unknown): number | null {
@@ -84,9 +90,16 @@ export function useProducts(params: ProductsParams = {}, options: { enabled?: bo
           params: {
             ...params,
             ids: params.ids?.length ? params.ids.join(",") : undefined,
+            // Several brands go as one sorted comma list, so the same choice is always the same request.
+            brand_id: Array.isArray(params.brand_id)
+              ? params.brand_id.length
+                ? [...params.brand_id].sort((a, b) => a - b).join(",")
+                : undefined
+              : params.brand_id,
             in_stock: params.in_stock ? true : undefined,
             featured: params.featured ? 1 : undefined,
             best_seller: params.best_seller ? 1 : undefined,
+            on_sale: params.on_sale ? 1 : undefined,
           },
         })
         .then((r) => ({ ...r.data, data: r.data.data.map(normalizeProduct) })),
