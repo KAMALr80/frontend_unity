@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { StockDot } from "./StockDot";
 import { QtyStepper } from "./QtyStepper";
 import { PriceGate } from "./PriceGate";
@@ -30,16 +31,6 @@ function SkeletonCard() {
   );
 }
 
-function ImagePlaceholder() {
-  return (
-    <div
-      className="w-full h-full"
-      style={{
-        background: "repeating-linear-gradient(135deg, var(--muted) 0 10px, var(--border) 10px 20px)",
-      }}
-    />
-  );
-}
 
 export function ProductGrid({
   products,
@@ -122,7 +113,7 @@ export function ProductGrid({
                   className="object-contain"
                 />
               ) : (
-                <ImagePlaceholder />
+                <NoImage />
               )}
               {p.on_sale && (
                 <span className="absolute left-2 top-2 rounded-sm bg-destructive px-1.5 py-0.5 font-mono text-[9px] leading-none tracking-[0.06em] text-destructive-foreground shadow-sm">

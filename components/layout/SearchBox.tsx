@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ImageOff, Loader2, Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import api from "@/lib/axios";
 import { useSiteConfig } from "@/context/SiteConfigContext";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { startNavigationProgress } from "@/lib/navigationProgress";
 import { MAX_SUGGEST_LENGTH, SUGGEST_DEBOUNCE_MS, moveActive, narrowSuggestions, searchHref, suggestTerm, type Suggestion } from "@/lib/searchSuggest";
 
@@ -182,7 +183,7 @@ export function SearchBox({ className = "", idSuffix }: { className?: string; id
                 {s.image ? (
                   <ProductImage src={s.image} variants={s.image_variants} alt="" sizes="40px" className="object-contain" />
                 ) : (
-                  <ImageOff size={16} className="absolute inset-0 m-auto text-muted-foreground" aria-hidden="true" />
+                  <NoImage compact />
                 )}
               </span>
               <span className="min-w-0 flex-1">

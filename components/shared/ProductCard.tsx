@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { Heart } from "lucide-react";
 import { StockDot } from "./StockDot";
 import { PriceGate } from "./PriceGate";
@@ -20,17 +21,6 @@ interface ProductCardProps {
   wishlisted?: boolean;
 }
 
-function ImagePlaceholder() {
-  return (
-    <div
-      className="w-full h-full"
-      style={{
-        background:
-          "repeating-linear-gradient(135deg, var(--muted) 0 14px, var(--border) 14px 28px)",
-      }}
-    />
-  );
-}
 
 export function ProductCard({ product, onWishlistToggle, wishlisted = false }: ProductCardProps) {
   return (
@@ -46,7 +36,7 @@ export function ProductCard({ product, onWishlistToggle, wishlisted = false }: P
             className="object-cover group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
-          <ImagePlaceholder />
+          <NoImage />
         )}
         {product.on_sale && (
           <span className="absolute left-2 top-2 rounded-sm bg-destructive px-1.5 py-0.5 font-mono text-[9px] tracking-[0.06em] text-destructive-foreground shadow-sm">

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import Link from "next/link";
 import { ArrowRight, ShoppingCart } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -50,7 +51,7 @@ export function HomeProductCard({ product }: { product: Product }) {
             className="object-contain transition-transform duration-300 group-hover:scale-110"
           />
         ) : (
-          <span aria-hidden="true" className="grid h-full place-items-center bg-muted text-center text-[11px] font-bold uppercase text-muted-foreground">No image<br />available</span>
+          <NoImage />
         )}
       </Link>
       {product.sku && <p className="mt-2 truncate text-[11px] text-muted-foreground">SKU: {product.sku}</p>}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { ZoomImage } from "@/components/product/ZoomImage";
 import { ImageLightbox } from "@/components/product/ImageLightbox";
 import Link from "next/link";
@@ -23,21 +24,6 @@ import { MAX_CART_QUANTITY } from "@/lib/cart";
 
 // ─── Image Gallery ────────────────────────────────────────────────────────────
 
-function ImagePlaceholder() {
-  return (
-    <div
-      className="w-full h-full flex items-center justify-center"
-      style={{
-        background: "repeating-linear-gradient(135deg, var(--muted) 0 14px, var(--border) 14px 28px)",
-      }}
-    >
-      <span className="text-[10px] font-medium tracking-[0.08em] uppercase text-muted-foreground">
-        No image
-      </span>
-    </div>
-  );
-}
-
 function ImageGallery({ images, name }: { images: { url: string; is_primary: boolean; variants?: ImageVariants | null }[]; name: string }) {
   const sorted = [...images].sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0));
   const [active, setActive] = useState(0);
@@ -49,7 +35,7 @@ function ImageGallery({ images, name }: { images: { url: string; is_primary: boo
   if (sorted.length === 0) {
     return (
       <div className="aspect-[4/3] relative overflow-hidden rounded-lg border border-border bg-muted">
-        <ImagePlaceholder />
+        <NoImage />
       </div>
     );
   }
@@ -293,17 +279,24 @@ function GroupedVariantTable({ product }: { product: Product }) {
     setQtys({});
   };
 
-  const variantImage = (child: Product) => ((child.image ?? product.image) ? (
-    <div className="w-10 h-10 sm:w-8 sm:h-8 relative shrink-0 overflow-hidden rounded-md border border-border bg-muted">
-      <ProductImage
-        src={(child.image ?? product.image)!}
-        variants={child.image ? child.image_variants : product.image_variants}
-        alt={child.name}
-        sizes="40px"
-        className="object-contain"
-      />
-    </div>
-  ) : null);
+  const variantImage = (child: Product) => {
+    const src = child.image ?? product.image;
+    return (
+      <div className="w-10 h-10 sm:w-8 sm:h-8 relative shrink-0 overflow-hidden rounded-md border border-border bg-muted">
+        {src ? (
+          <ProductImage
+            src={src}
+            variants={child.image ? child.image_variants : product.image_variants}
+            alt={child.name}
+            sizes="40px"
+            className="object-contain"
+          />
+        ) : (
+          <NoImage compact />
+        )}
+      </div>
+    );
+  };
 
   const variantPrice = (child: Product) => {
     const price = child.current_price ?? child.sale_price ?? 0;

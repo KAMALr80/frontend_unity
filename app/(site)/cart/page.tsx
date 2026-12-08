@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import Link from "next/link";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { X, ShoppingCart } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useCartTax } from "@/hooks/useCartTax";
@@ -52,21 +53,6 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
         );
       })}
     </div>
-  );
-}
-
-// ─── Image Placeholder ────────────────────────────────────────────────────
-
-function ImagePlaceholder({ size = 48 }: { size?: number }) {
-  return (
-    <div
-      style={{
-        width: size,
-        height: size,
-        background: "repeating-linear-gradient(135deg, var(--muted) 0 7px, var(--border) 7px 14px)",
-        flexShrink: 0,
-      }}
-    />
   );
 }
 
@@ -249,8 +235,8 @@ export default function CartPage() {
                 >
                   {/* Group header */}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 border-b border-border">
-                    {firstItem.image ? (
-                      <div className="w-12 h-12 relative overflow-hidden shrink-0 rounded-md border border-border bg-muted">
+                    <div className="w-12 h-12 relative overflow-hidden shrink-0 rounded-md border border-border bg-muted">
+                      {firstItem.image ? (
                         <ProductImage
                           src={firstItem.image}
                           variants={firstItem.image_variants}
@@ -258,10 +244,10 @@ export default function CartPage() {
                           sizes="48px"
                           className="object-contain"
                         />
-                      </div>
-                    ) : (
-                      <ImagePlaceholder size={48} />
-                    )}
+                      ) : (
+                        <NoImage compact />
+                      )}
+                    </div>
                     <div className="flex-1 min-w-[140px]">
                       <Link
                         href={`/product/${productId}`}

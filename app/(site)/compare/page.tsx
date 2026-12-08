@@ -8,6 +8,7 @@ import api from "@/lib/axios";
 import { useRequireAuth } from "@/components/auth/withAuth";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { StockDot } from "@/components/shared/StockDot";
 import { useToast } from "@/components/shared/Toast";
 import { useCompare } from "@/hooks/useCompare";
@@ -83,7 +84,7 @@ function CompareTable() {
                   <th key={id} scope="col" className={`${TD} text-left font-normal`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="relative h-20 w-20 shrink-0 overflow-hidden border border-border bg-muted">
-                        {p?.image && <ProductImage src={p.image} variants={p.image_variants} alt={p.name} sizes="80px" className="object-contain" />}
+                        {p?.image ? <ProductImage src={p.image} variants={p.image_variants} alt={p.name} sizes="80px" className="object-contain" /> : p ? <NoImage compact /> : null}
                       </div>
                       <button type="button" onClick={() => remove(id, p?.name ?? "Product")} aria-label={`Remove ${p?.name ?? "product"} from compare`} title="Remove from compare" className="-m-2 grid h-10 w-10 place-items-center text-muted-foreground transition-colors hover:text-destructive">
                         <X size={15} />

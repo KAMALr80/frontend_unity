@@ -3,6 +3,7 @@
 import { useState, Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { StockDot } from "./StockDot";
 import { QtyStepper } from "./QtyStepper";
@@ -21,19 +22,6 @@ interface ProductTableProps {
   onQtyChange?: (qtyMap: Record<number, number>) => void;
 }
 
-function ImagePlaceholder({ size = 36 }: { size?: number }) {
-  return (
-    <div
-      style={{
-        width: size,
-        height: size,
-        background:
-          "repeating-linear-gradient(135deg, var(--muted) 0 7px, var(--border) 7px 14px)",
-        flexShrink: 0,
-      }}
-    />
-  );
-}
 
 function SkeletonRow({ showBrand }: { showBrand: boolean }) {
   return (
@@ -131,7 +119,7 @@ export function ProductTable({
               {p.image ? (
                 <ProductImage src={p.image} variants={p.image_variants} alt={p.name} sizes="36px" priority={!isChild && index < EAGER_ROWS} className="object-cover" />
               ) : (
-                <ImagePlaceholder />
+                <NoImage compact />
               )}
             </div>
           </td>

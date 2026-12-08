@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="88 38 224 224" role="img" aria-label="No image available">
+  <!-- Small version of no-image.svg (no text) for thumbnails under about 64px: cart, wishlist, search, variants. -->
+  <defs>
+    <mask id="cut">
+      <rect x="88" y="38" width="224" height="224" fill="#fff"/>
+      <line x1="128" y1="86" x2="272" y2="210" stroke="#000" stroke-width="26" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <circle cx="200" cy="150" r="104" fill="#ba9e54" fill-opacity="0.12"/>
+  <g mask="url(#cut)">
+    <rect x="138" y="100" width="124" height="96" rx="14" fill="none" stroke="#ba9e54" stroke-width="11"/>
+    <circle cx="172" cy="130" r="11" fill="#ba9e54"/>
+    <path d="M146 188 L186 148 L210 172 L226 158 L254 188 Z" fill="#ba9e54"/>
+  </g>
+  <line x1="128" y1="86" x2="272" y2="210" stroke="#ba9e54" stroke-width="11" stroke-linecap="round"/>
+</svg>

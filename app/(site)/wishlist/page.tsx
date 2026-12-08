@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { ProductImage } from "@/components/shared/ProductImage";
+import { NoImage } from "@/components/shared/NoImage";
 import { Heart, X } from "lucide-react";
 import { useRequireAuth } from "@/components/auth/withAuth";
 import { useWishlist, useToggleWishlist, type WishlistItem } from "@/hooks/useWishlist";
@@ -21,7 +22,7 @@ function Thumb({ item, size }: { item: WishlistItem; size: "sm" | "lg" }) {
       {item.image ? (
         <ProductImage src={item.image} variants={item.image_variants} alt={item.name} sizes={size === "lg" ? "80px" : "40px"} className="object-contain" />
       ) : (
-        <div className="h-full w-full" style={{ background: "repeating-linear-gradient(135deg, var(--muted) 0 5px, var(--border) 5px 10px)" }} />
+        <NoImage compact />
       )}
     </div>
   );
